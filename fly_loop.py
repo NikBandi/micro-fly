@@ -88,6 +88,10 @@ ap.add_argument("--rot-comp", type=float, default=0.0,
 ap.add_argument("--turn", type=float, default=None,
                 help="constant yaw command (rad/s, + = left) instead of heading hold - for measuring "
                      "what the duck's own turning does to the brain readout")
+ap.add_argument("--mirror-eyes", action="store_true",
+                help="test: give each fly eye the left-right mirror image of the other camera (= the fly sees a "
+                     "mirrored world); a left/right lean that comes from the scene then swaps sides, one that comes "
+                     "from the eye/brain pipeline stays")
 ap.add_argument("--turn-period", type=float, default=None,
                 help="with --turn: yaw = turn x sin(2 pi t / period), i.e. wiggle left/right in place")
 ap.add_argument("--threshold", type=int, default=3,
@@ -358,6 +362,8 @@ def eyes_frame(empty=False):
         e = (img[y0, x0] * (1 - wx) * (1 - wy) + img[y0, x0 + 1] * wx * (1 - wy) +
              img[y0 + 1, x0] * (1 - wx) * wy + img[y0 + 1, x0 + 1] * wx * wy)
         out.append(np.where(valid, e, e[valid].mean()))
+    if args.mirror_eyes:
+        out = [out[1][:, ::-1], out[0][:, ::-1]]
     return np.concatenate(out, 1).astype(np.float32)
 
 

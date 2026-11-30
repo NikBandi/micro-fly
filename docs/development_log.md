@@ -516,3 +516,48 @@ First milestone: looming escape. Obstacles wanted: pillars, ramps, maze, gaps/ju
   +32.1 (side 3/3); ball R 3/3 MISSED but razor thin +0.1/+0.1/+0.5; ball L 3/3 +6.2/+4.2/+4.5; stand ball 3/3
   +2.9/+2.4/+2.0. Escape sides correct on balls 9/9. Weak spots: ball R margins ~0 (rightward drift toward it?),
   pillar R wrong-side first escapes, open drift. Decision pending: wrap up (README + push) vs bias tweak.
+- WRAP-UP corridor (2026-11-30, user chose option 1): micro-fly_corridor.zip = README (So far + corridor bullet,
+  diagram steering LC4, note after Stage 8 on why DNb05 was replaced, Stage 9 LC4 formula + weak spots, NEW Stage 11
+  corridor: HS far-side finding, DNb05 lopsided, LC4 + own-turn correction, the 2 bugs, results table, GIF
+  m3_corridor_no_steer_vs_lc4 (cprobe2_left vs lc4c_g15_left), build/run with $LC4, files table, limitations),
+  .gitignore (corridor_*.csv), tools/fill_readme.py pools labels (--label m2fix_lc4,m2lc4), tools/make_media.py
+  (pillar GIF from loop_pillar_m2lc4_right.mp4 + corridor GIF), docs/development_log.md (= PROGRESS minus the
+  user-preference entry, workspace paths neutral), + code (fly_loop, brain_worker, walk_trials, corridor_probe,
+  corridor_report). Hero GIF unchanged (m2b DNb05 walking ball run; escape unaffected by the baseline bug).
+  NEXT SESSION option 2 (bias): measure LC4 R-L in open walking (loop_none_m2lc4_open*.csv), set bias between open
+  and corridor values, re-check corridor + one walk_trials round; aims at open drift and thin ball-R margins.
+- *** CORRIDOR UPDATE PUSHED (user, 2026-11-30 ~13:30): github.com/NikBandi/micro-fly main = b02ef78 "Corridor
+  centring with LC4 steering; eye resting-view fix; Milestone 2 re-run with LC4 (18/18)", working tree clean.
+  User cleaned up old zips/copies in Windows Downloads (working copies live in ~/flyduck/bridge and microduck_rl).
+  NEXT SESSION options: (2) LC4 bias between open and corridor (or normalised (R-L)/(R+L)) for open drift + ball-R
+  margins; random-texture corridor walls to test the HS stripe hypothesis; pillar dead ahead / several pillars;
+  Milestone 3 (central complex goal walking); shuffled-connectome control; bridge rebuild check.
+- BIAS TEST (user 2026-11-30): steer_levels: LC4 resting R-L (minus own turn) open walking -140/-157/-160 (R+L ~1050)
+  vs corridor centre +10/-37/-16 (R+L ~2850) -> open L>R lean explains the open drift (predicted ~8 deg heading
+  offset, observed -9..-12). Normalising by R+L doesn't remove it (-0.15 vs ~0).
+  Bias -83.3 (halfway), single runs: corridor all CLEAR, last 2 s -2.5 / -1.7 / -1.1 (left/centre/right start; as
+  predicted ~2 cm left, right start now better than +3.3); walk trials: open -3.4 cm/-7 deg (drift halved, flipped);
+  pillars CLEAR +19.2/+37.5 (sides correct); ball R HIT -0.1 (!), ball L MISSED +1.6, stand ball +2.1.
+  => prediction for ball-R margins FAILED: thin ball-R margins are not caused by the steering bias (escape timing /
+  geometry instead). Keep published bias 11.6. Open question worth a check: source of LC4's left lean in the open
+  (fly wiring vs our eye->brain bridge) - needs bridge_map.csv/user data.
+- LC4 LEFT-LEAN CHECK (2026-11-30): wiring (Shiu weights, checked in build workspace) nearly symmetric: LC4 left 54
+  cells / right 50; eye excitation 40,077 vs 39,705 synapses; central inhibition L 18,638 vs R 20,517 -> a few %
+  tilt left at most, not the ~14% open-walk lean (and corridor shows ~none). lean_check.py (brain env: pandas +
+  pyarrow): 1 wiring, 2 bridged share of LC4's eye-input synapses per side and per input type (bridge_map
+  flyvis_index != -1), 3 eye drive per side from run logs (eye_T2/Tm4/TmY3/... columns) open vs corridor centre.
+  Tested with a synthetic bridge map. Sent lean_check.zip; waiting for user's output.
+- LEAN CHECK RESULT (user): wiring symmetric; bridged share of LC4 eye-input synapses 66% both sides (per type
+  within a few %) -> NOT the bridge. Eye drive in open walks: T2 (LC4's biggest input, ~11k syn) L ~9,300 vs R
+  ~6,900 Hz (-15%), Tm4 -3%, T4/T5 +3%; in the corridor T2 balanced (+1..+3%). => lean comes from the eyes in the
+  open scene. Scene light is a symmetric overhead directional + per-camera headlight; suspect = floor checker
+  (texrepeat 5, mark=edge white lines) placed asymmetrically relative to the duck's path, or the eye transform
+  (right image mirrored, rotations 20.8 vs 21.7 deg). Test: fly_loop --mirror-eyes (each eye gets the mirrored other
+  camera image = mirrored world; stub frame check OK) -> mirror_test.zip; 2 open walks without steering (normal vs
+  mirrored) + lean_check --logs. Lean swaps -> scene; stays left -> eye pipeline.
+- MIRROR TEST (user, open walk 7 s, no steering): normal T2 L 8,588 / R 6,568 (-13%), LC4 R-L -73/s; mirrored world
+  T2 L 6,276 / R 8,429 (+15%), LC4 R-L +11/s. => eye-input lean is from the SCENE (floor grid lines vs the duck's
+  path), pipeline symmetric. LC4: ~+-42/s scene part + ~-31/s constant left tilt from the brain (54 vs 50 cells, ~10%
+  less central inhibition on the left). Open drift = brain reacting to the floor + small wiring tilt; nothing broken.
+  README updated (Stage 9 weak-spot text, limitation line, files table) -> micro-fly_lean.zip with fly_loop
+  (--mirror-eyes), steer_levels.py, lean_check.py, docs/development_log.md. Next: Milestone 3.
