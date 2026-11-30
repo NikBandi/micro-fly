@@ -66,7 +66,10 @@ READOUT = ["DNp01", "DNp02", "DNp11", "DNa01", "DNa02", "MDN", "LPLC2", "LC4", "
            "HSS",
            # steering candidates (Milestone 2): DNa03, DNb01, DNb05 descending neurons, and the
            # visual projection neurons that feed them most (LPLC4 -> DNb05, LT51 -| DNa01)
-           "DNa03", "DNb01", "DNb05", "LPLC4", "LT51"]
+           "DNa03", "DNb01", "DNb05", "LPLC4", "LT51",
+           # corridor centring candidates: HS cells' descending target DNp15 (DNHS1), the
+           # horizontal-motion cell H2, and lobula-plate projection neurons LPC1 / LLPC1
+           "DNp15", "H2", "LPC1", "LLPC1"]
 ann = pd.read_csv(args.annotations, sep="\t", low_memory=False,
                   usecols=["root_id", "cell_type", "side"])
 comp = pd.read_csv(os.path.join(args.brain, "Completeness_783.csv"), index_col=0)

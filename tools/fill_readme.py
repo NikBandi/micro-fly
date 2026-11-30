@@ -1,7 +1,8 @@
 """Write the Milestone-2 results table into README.md from walk_trials_<label>_summary.json.
 
-Usage (from the repository folder):  python3 tools/fill_readme.py --label final
-Replaces everything between <!-- M2_RESULTS_START --> and <!-- M2_RESULTS_END -->.
+Usage (from the repository folder):  python3 tools/fill_readme.py --label final[,other_label,...]
+Several labels are pooled (runs renumbered per scene). Replaces everything between
+<!-- M2_RESULTS_START --> and <!-- M2_RESULTS_END -->.
 """
 import argparse
 import json
@@ -11,8 +12,34 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ap = argparse.ArgumentParser()
 ap.add_argument("--label", default="final")
 args = ap.parse_args()
-d = json.load(open(os.path.join(ROOT, f"walk_trials_{args.label}_summary.json")))
-T, rows = d["tally"], d["rows"]
+labels = args.label.split(",")
+ds = [json.load(open(os.path.join(ROOT, f"walk_trials_{l}_summary.json"))) for l in labels]
+d = ds[0]
+if any(x["gate"] != d["gate"] or x["rv"] != d["rv"] for x in ds):
+    raise SystemExit("the labels used different gate / rv settings - don't pool them")
+rows = [r for x in ds for r in x["rows"]]
+SCENES = ["open", "pillar R", "pillar L", "ball R", "ball L", "stand ball"]
+seen = {}
+for r in rows:                                   # renumber: "open #1", "open #2", ...
+    seen[r["scene"]] = seen.get(r["scene"], 0) + 1
+    r["run"] = f"{r['scene']} #{seen[r['scene']]}"
+rows.sort(key=lambda r: (int(r["run"].split("#")[1]), SCENES.index(r["scene"])))
+T = {}
+for scene in SCENES:                             # same tally as walk_trials.py, over the pooled runs
+    rs = [r for r in rows if r["scene"] == scene]
+    if not rs:
+        continue
+    side = "right" if scene.endswith("R") or scene == "stand ball" else "left"
+    gaps = [r["gap_cm"] for r in rs if r["gap_cm"] is not None]
+    T[scene] = {"n": len(rs),
+                "ok": sum(r["outcome"] in ("CLEAR", "MISSED", "OK (no escape)") for r in rs),
+                "runs_with_escape": sum(r["n_escapes"] > 0 for r in rs),
+                "first_escape_correct_side": sum(r["first_side"] == side for r in rs if r["first_side"]),
+                "gap_min": min(gaps) if gaps else None, "gap_max": max(gaps) if gaps else None,
+                "deg": [r["escape_deg"] for r in rs if r["escape_deg"] is not None],
+                "warning_ms": [r["warning_ms"] for r in rs if r["warning_ms"] is not None],
+                "falls": sum(bool(r["fell"]) for r in rs)}
+n_per = sorted({t["n"] for t in T.values()})
 
 
 def rng(v, fmt, unit=""):
@@ -50,7 +77,7 @@ for sc, label in (("ball R", "Ball thrown at the walking duck from the right"),
                         f"ball {rng(t['deg'], '.0f', '°')} wide, {rng(t['warning_ms'], '.0f', ' ms')} before impact"))
 falls = sum(t["falls"] for t in T.values())
 out.append("")
-out.append(f"{len(rows)} runs ({d['repeats']} per scene), falls: {falls}. "
+out.append(f"{len(rows)} runs ({'/'.join(map(str, n_per))} per scene), falls: {falls}. "
            f"Escape gate: LPLC2 ≥ {d['gate']} spikes in 100 ms; ball r/v {d['rv']:g} ms.")
 out.append("")
 out.append("<details><summary>Every run</summary>\n")

@@ -19,8 +19,10 @@ CLIPS = [
     ("m1_escape_not_enough.gif", ["loop_loom_final_rv160.mp4"], -3.0, 3.0),
     ("m1_pass_no_escape.gif", ["loop_pass_pass_t2.mp4"], 0.0, 2.5),
     ("m2_pillar_no_steer_vs_steer.gif", ["loop_pillar_probe_right.mp4", "loop_pillar_dnb05_right.mp4"], 2.0, 5.0),
-    ("m2_walk_steer_escape_pillar.gif", ["loop_pillar_m2b_right.mp4"], 2.0, 5.0),
+    ("m2_walk_steer_escape_pillar.gif", ["loop_pillar_m2lc4_right.mp4"], 2.0, 5.0),
     ("m2_walking_ball_dodge.gif", ["loop_loom_m2b_walk_right.mp4"], 3.0, 3.5),
+    ("m3_corridor_no_steer_vs_lc4.gif",
+     ["loop_corridor_cprobe2_left.mp4", "loop_corridor_lc4c_g15_left.mp4"], 0.5, 4.5),
 ]
 PNGS = [("loom_sweep_g2_s20.png", "m1_loom_sweep.png"), ("eye_check_duck_loom.png", "eye_check_duck_loom.png")]
 WIDTH, FPS = 400, 10

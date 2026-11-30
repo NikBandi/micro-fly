@@ -397,3 +397,122 @@ First milestone: looming escape. Obstacles wanted: pillars, ramps, maze, gaps/ju
   escapes (+4.1, -5 deg); pillar R CLEAR +29.5 (3 escapes, right, first 3.06 s); pillar L CLEAR +28.2 (2, left, 3.50 s);
   ball R MISSED +3.4 (right, 58 deg, +277 ms); ball L MISSED +1.0 (left, 49 deg, +337 ms); stand ball MISSED +2.4
   (identical to before: same trigger step). This overwrote the m2b videos used for the README GIFs (still valid).
+- *** MILESTONE 2 PUSHED (user, 2026-11-25 ~02:20): github.com/NikBandi/micro-fly main has the new README (10 stages,
+  8 media files, M2 results table "missed 2/2" etc.), commit credited to NikBandi only.
+  NEXT SESSION options: (1) corridor centring (HS / optic-flow balance; DNb05 corridor only +0.2 cm), (2) pillar dead
+  ahead + several pillars, (3) Milestone 3: goal-directed walking via central complex (PFL3 -> DNa02),
+  (4) verify tools/export_flyvis_inputs.py + full bridge rebuild.
+
+## CORRIDOR CENTRING (started 2026-11-25)
+- Connectome (Shiu weights): HS cells' chemical outputs go mostly back to T4a/T5a/LPi14 (eye puppets) and to
+  DNp15 (DNHS1, +72 HSE / +65 HSN syn) - real HS output is mostly electrical (not in the model). Plan: steer on
+  HS R-L (near wall -> more front-to-back flow on that side -> turn away), like bee/fly flow balancing.
+- Problem foreseen: own turning makes front-to-back flow on one eye (turn left -> right eye progressive -> HS R up)
+  = positive feedback with the turn-away rule. Fix = rotation compensation (fly: efference copy to HS during turns,
+  Kim et al. 2015): steer_sig -= rot_comp x measured yaw rate (deg/s, same 300 ms window).
+- corridor_stage1.zip: fly_loop.py --corridor-offset M (start off centre, + = right; walls, gap test and offset
+  readout shifted), --rot-comp C, --turn W [--turn-period P] (constant or sinusoidal yaw, heading hold off);
+  csv adds yaw_rate; corridor result json adds start/end/last-2s offset. brain_worker READOUT + DNp15, H2, LPC1, LLPC1.
+  corridor_probe.py: left start (-6 cm) / centre / right start (+6 cm) walks (8 s, no steering) + wiggle (stand in
+  centre, yaw 0.6 sin 2 s period, 6 s) -> per group: centre R-L (bias), per cm (+ = near-wall side), per deg/s
+  (regression on wiggle, 300 ms windows, offset as covariate), noise, SNR; suggests --steer/gain/bias/rot-comp and
+  reports the uncompensated own-turning loop gain. With --steer ... it runs the 3 walks and shows convergence.
+- Tested with stubs (kinematic walker, fake eye = white-stripe area per eye, fake brain): geometry right (right
+  start -> right wall nearer), analysis runs; closed loop HSE steering: right start +6 -> ~0 cm in 3 s, left start
+  -6 -> -3.7, centre ~-2.5. (Spin-in-place calibration rejected: 60 deg turn swings head ~9 cm sideways.)
+  Waiting for user's real probe run.
+- PROBE RESULT (user, 2026-11-25, no steering, +-6 cm starts, 8 s): duck holds its line (offsets left -5.1 / centre
+  +0.9 / right +6.9 cm mean, gait sway +-2.5 cm ~3 s period), all CLEAR (gaps 3.5-9.5 cm). Wiggle reached only
+  +-10 deg/s (policy barely turns in place) -> rot sensitivities weak estimates.
+  Per cm right of centre (+ = near-wall side), SNR at 6 cm: HS cells fire on the FAR side (HSE -2.8, HSN -1.7,
+  HSS -3.6, sum -8.1/cm, SNR 0.4-1.7; DNp15 -1.25) -> HS flow-balance does NOT work in this model (expected opposite).
+  Near-wall side: LC4 +41.6 (SNR 1.8, 2844/s), LPLC4 +10.0 (1.3), DNb05 +3.58 (1.5, 51/s), DNp02 +1.26 (0.9).
+  LT51 +1.5 (2.6, but only 4/s). Auto-pick DNp11 was a bug (silent group, 0 spikes/s) -> fixed (min 10 spikes/s),
+  corridor_stage1b.zip.
+  DNb05 centre bias in corridor -1.7/s vs +5 in open walking -> the pillar setting (bias 5) pushes a corridor walker
+  right (likely the old "+8.3 cm drift" corridor run). Next: corridor steering with DNb05 gain 0.04, bias 5 (pillar
+  controller as is) vs bias 1.5 (compromise).
+- DNb05 CORRIDOR STEERING (user, gain 0.04): bias 5: left start WALKED INTO right wall (-4.1, end +13.3), centre
+  INTO IT (-0.8, end +13.1), right start CLEAR (end +2.5). bias 1.5: left start INTO IT (-2.5, end +13.7), centre
+  gap 0.0 (end +11.6), right start CLEAR (end +2.2). Every run: steering signal -20..-27/s for the first ~2 s
+  (strong L>R start transient, even from the centre) -> turns right, crosses to ~+10..+13 cm, then signal ~0..+4.
+  But probe slope (+3.6/cm) predicts ~+30 at +10 cm -> DNb05 tuning likely NOT monotonic (near-wall response
+  drops, very wide stripes?) or scene-dependent L/R gain asymmetry. Right start does converge (+6 -> ~+2).
+  corridor_report.py (no sim): pools loop_corridor_*.csv -> per 2 cm offset bin R, L, R-L, (R-L)/(R+L) for
+  DNb05/LPLC4/LC4/DNp02/LT51 (t > 2 s), + first 3 s per 250 ms of DNb05 R-L. Sent for diagnosis.
+- corridor_report (user): DNb05 tuning asymmetric/non-monotonic (strong L>R when left of centre, ~0..+5 at +6..+10,
+  sign flips) -> unusable. LC4 R-L monotonic-ish: -296 (-7 cm) .. 0 (~-1) .. +210 (+5), then +75..+105 to the wall
+  (correct sign everywhere). LPLC4 flips sign at +6; DNp02 always L>R; LT51 rises cleanly on the right (+45) but weak.
+- LC4 STEERING (user, bias 0): gain 0.0015 all CLEAR (left start end +5.0, centre +4.9, right start -1.5; last 2 s
+  +7.0/+7.3/+0.3) but every run got a big LC4 L>R signal in the first ~2.5 s (-324..-893/s, even from +6 cm) that
+  pushed all runs right to +5..+12 cm, then slow return. Gain 0.003: centre and right start ran away (turned
+  -41/-48 deg, went THROUGH the right wall (walls don't collide) to +56/+62 cm; signal stayed -400..-600 with the
+  wall then on the left).
+  Diagnosis: the transient is the corridor ENTRANCE - walls began 0.1 m ahead of the eyes, so the wall ends loom past
+  both eyes for the first ~3 s (0.36 m at ~0.1 m/s until the ends leave the 150 deg eyes); LC4 is a looming detector
+  and the left side responds more. Fix (corridor_stage2.zip, fly_loop.py): --corridor-start (default -0.6: walls
+  start 0.6 m behind the eyes, duck starts INSIDE; 0.1 = old layout); gap test uses the whole wall.
+  Stub check OK (frame shows walls behind/ahead, no ends visible). Next: LC4 g15 + g30 again.
+
+## PROJECT SUMMARY (user, 2026-11-25 - the reference framing; replaces an earlier purpose note)
+- One sentence: a simulated robot duck sees through simulated fly eyes and the FlyWire wiring decides what it does;
+  nothing is trained. Why: how much behaviour comes straight out of the connectome (dodging, steering, avoiding
+  without learning) + a public reproducible demo (NikBandi/micro-fly) tying together FlyWire, flyvis, Shiu et al.
+  brain model and Pollen's Microduck.
+- Readout = a few real output neuron types (L vs R) -> movement: escape neurons confirmed by LPLC2 -> dodge; DNb05
+  steers away from obstacles. Hand-chosen neuron->movement mappings, walking controller and heading hold are listed
+  as honest limits (accepted).
+- Achievements as stated: M1 dodged 6/6, 0 false alarms, escape at 27-45 deg, 0.4-0.7 s before impact; M2 pillars
+  6/6 with DNb05 (hit without), everything-on 12/12. Limits: small margins (1-6 cm), few runs, no fast balls, escape
+  does much of the pillar avoiding, corridor centring doesn't work yet.
+- What's next (user's list): corridor centring by balancing visual motion on both sides as flies do; harder courses
+  (pillar dead ahead, several pillars); Milestone 3 goal-directed walking via central complex; housekeeping (rebuild
+  bridge from scratch).
+- Corridor status vs this: HS (the flow-balance cells) fire on the FAR-wall side in this model; DNb05 lopsided in the
+  corridor; LC4 (looming VPN) is the readout being tested, entrance artefact fixed in corridor_stage2.zip.
+- LC4 inside-start (user, corridor_stage2): g15 left start WALKED INTO right wall (end +11.7, signal -717..-47 the
+  WHOLE run even at +10..+15 cm), centre CLEAR (+5.1), right start CLEAR but crossed to -5..-8 (signal +330..+448
+  even when left of centre). g30: left start ran away through the right wall (+55.8, -50 deg), right start into the
+  left wall (-11.3), centre clear. => signal sign set by the START side, not by where the duck is.
+- *** BUG FOUND: eye_worker baseline (0 Hz point) = steady response to the init frame, and fly_loop sent the real
+  start view (obstacles included) instead of an empty scene (as eye_worker's docstring says). So rates = rectified
+  change from each run's start view -> history-dependent signals. Affected: all corridor runs incl. the no-steer probe
+  tuning (HS "far side" result may be an artefact -> retest), and the M2 pillar runs (pillar 0.6 m ahead was part of
+  the baseline; loom runs fine - ball hidden at init). FIX (corridor_stage3.zip, fly_loop.py): obstacles (pillar +
+  wall stripes) in geom group 1; eyes_frame(empty=True) hides group 1 for the init/resting frame. Stub check: init
+  frame = empty floor, step frame = walls. Next: rerun no-steer corridor_probe (label cprobe2), then pick readout;
+  later re-verify M2 pillar runs with the fix.
+- PROBE cprobe2 (fixed baseline, user): duck path identical to before (no steering is deterministic). HS STILL
+  far-side (HS sum -7.3/cm) -> real, not artefact; HS R-L swings +-70 with gait sway phase inside every run; HS turn
+  sensitivity +9.5 per deg/s. Likely cause: striped walls give the same temporal frequency (v / stripe period) on
+  both sides at any distance; correlator-type T4/T5 -> HS can't tell near from far (untested hypothesis; random-
+  texture walls would test it). LC4 now clean & monotonic: -208 (-5) .. ~0 (centre) .. +251 (+7) cm, +26.7/cm,
+  SNR 2.6, BUT own-turn sensitivity +13.4 per deg/s -> uncompensated loop gain ~1.9 (runaway; explains g30
+  runaways). Suggested: LC4 gain 0.0025 bias 11.6 rot-comp 13.4.
+- *** CORRIDOR CENTRING WORKS (user, LC4 + rot-comp 13.4, bias 11.6), last-2-s offset (no steering: -5.5/+0.5/+6.5):
+  gain 0.0015: left start -6 -> -0.1, centre +0.4, right start +6 -> +3.3 (all CLEAR, gaps 4.2/8.3/4.7);
+  gain 0.0025: +1.8 / +2.3 / +4.5 (all CLEAR). CHOSEN g 0.0015. Right side converges more slowly. Single runs.
+  Corridor runs now ~6-6.5 min each (walls -> LC4 ~2800 spikes/s -> slower brain).
+  Non-fly additions to list: rot-comp uses the duck's measured yaw rate (haltere/efference-copy stand-in).
+  Readout honesty: LC4 is a looming-detector VPN (feeds DNp02/DNp11/GF), not a known steering neuron.
+- Next: walk_trials (passthrough overrides the DNb05 steer args: argparse last wins) with LC4 settings = one rule for
+  corridor + pillars + escapes?; and DNb05 re-verification of M2 after the eye-baseline fix (pillar no longer in the
+  resting view).
+- WALK TRIALS after eye-baseline fix (user 2026-11-25, single runs, ~2 min/run):
+  DNb05 (gain 0.04 bias 5): 5/6 - open 0 escapes (+2.8, -5 deg); pillar R CLEAR +24.8 (3 escapes, right first
+  3.44 s, turned +96); pillar L CLEAR +25.0 (2, left, 3.62 s); ball R MISSED +3.4 (right); ball L HIT -0.1 (first
+  escape on the WRONG side, right at 4.96 s); stand ball MISSED +2.4 (identical to before).
+  LC4 (gain 0.0015 bias 11.6 rot-comp 13.4): 6/6 by outcome - open 0 escapes but drift +7.5 cm / -12 deg (corridor
+  bias may not fit the open scene); pillar R CLEAR +6.8 (first escape on the WRONG side, left at 5.48 s, turned -84);
+  pillar L CLEAR +28.5 (left, 3.34 s); ball R MISSED +0.1 (razor thin); ball L MISSED +6.2 (left); stand ball +2.9.
+  => LC4 can be the single steering rule (corridor 3/3 + M2 6/6) but margins are thin and single runs. Proposed:
+  walk_trials LC4 --repeats 3 (new label) for stats, then README/GitHub update.
+- 2026-11-30: user shut the laptop down during `walk_trials --label m2lc4 --repeats 2` (LC4 settings). Added
+  walk_trials --skip-done (skips runs whose result json exists; json written only at the end of a run) ->
+  walk_trials_resume.zip. Resume = same command + --skip-done.
+- *** LC4 WALK TRIALS x3 (user 2026-11-30; m2fix_lc4 + m2lc4 --repeats 2; gain 0.0015 bias 11.6 rot-comp 13.4):
+  18/18 outcomes OK. open 3/3 no escapes but drift +7.5/+8.0/+7.4 cm, -9..-12 deg (consistent rightward bias in the
+  open scene); pillar R 3/3 CLEAR +6.8/+12.4/+24.4, first escape on the pillar side only 1/3; pillar L 3/3 +28.5/+30.1/
+  +32.1 (side 3/3); ball R 3/3 MISSED but razor thin +0.1/+0.1/+0.5; ball L 3/3 +6.2/+4.2/+4.5; stand ball 3/3
+  +2.9/+2.4/+2.0. Escape sides correct on balls 9/9. Weak spots: ball R margins ~0 (rightward drift toward it?),
+  pillar R wrong-side first escapes, open drift. Decision pending: wrap up (README + push) vs bias tweak.

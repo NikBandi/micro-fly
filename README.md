@@ -14,9 +14,12 @@ simulation. Bottom: what the two fly eyes see.*
 **So far:**
 - **Milestone 1 - looming escape.** A ball flies at the standing duck; the fly's escape circuit
   triggers on the correct side and the duck steps out of the way (6/6 dodged, 0 false alarms).
-- **Milestone 2 - walking, steering and escaping with one brain.** The duck walks; a descending
-  neuron of the fly brain (DNb05) steers it around pillars, and the escape circuit still dodges
-  thrown balls, without being set off by the duck's own walking.
+- **Milestone 2 - walking, steering and escaping with one brain.** The duck walks; the fly's
+  looming-sensitive LC4 neurons (left vs right) steer it around pillars, and the escape circuit still
+  dodges thrown balls, without being set off by the duck's own walking (18/18 runs as intended).
+- **Corridor centring.** The same LC4 steering keeps the walking duck near the middle of a striped
+  corridor: started 6 cm off centre, it comes back to within 0-3 cm. The fly's own optic-flow cells
+  (HS) turned out to point the wrong way here - a finding in itself (Stage 11).
 
 ## How it works
 
@@ -27,7 +30,7 @@ simulation. Bottom: what the two fly eyes see.*
  Pollen walking policy ◄── (vx, vy, yaw) ◄── FlyWire LIF brain (Shiu et al.), 32,811 eye-driven
  (stands in for the          command        "puppet" neurons -> optic lobe -> central brain:
   fly's nerve cord)                           escape:   DNp01 / DNp02 / DNp11, confirmed by LPLC2
-                                              steering: DNb05 left vs right
+                                              steering: LC4 left vs right
 ```
 
 1. **Eyes.** Each 150° camera image is resampled to equal-angle pixels, rotated to match the fly
@@ -150,6 +153,9 @@ time moving away from it.
 
 *Left: no steering, walks into the pillar. Right: DNb05 steering, the duck turns away and passes it.*
 
+*(Stage 11 replaced DNb05 with LC4: once an eye-calibration bug was fixed, DNb05 still cleared the
+pillars but responded lopsidedly in the corridor, and a ball from the left hit the walking duck.)*
+
 ### Stage 9 - Milestone 2: one brain that walks, steers and escapes
 With walking on, the duck's own movement made the escape neurons fire constantly (DNp01 about 13
 spikes/s), so every walk ended in a false escape. LPLC2, the fly's dedicated looming detector,
@@ -160,47 +166,97 @@ dodge it by accident.
 
 ![Walking past a pillar with steering and escape both active](media/m2_walk_steer_escape_pillar.gif)
 
-Results (`walk_trials.py`, every scene with the same settings):
+Results (`walk_trials.py`, every scene with the same settings; steering by LC4 as in Stage 11:
+`yaw = heading hold + 0.0015 × (LC4 right − left − 11.6 − 13.4 × own turning rate)`):
 
 <!-- M2_RESULTS_START -->
-| Scene | Should | Result (2 runs each) |
+| Scene | Should | Result |
 |---|---|---|
-| Walking, nothing around | no escape | **2/2** without a false escape |
-| Pillar 6 cm right of the path | get around it | **cleared 2/2** (closest gap +22.4, +29.5 cm); every escape on the pillar's side |
-| Pillar 6 cm left of the path | get around it | **cleared 2/2** (+28.7, +28.2 cm); every escape on the pillar's side |
-| Ball thrown at the walking duck from the right | escape away, ball misses | **missed 2/2** (+2.1, +3.4 cm); escape on the ball's side 2/2, ball 58-61° wide, 277 ms before impact |
-| Ball thrown at the walking duck from the left | escape away, ball misses | **missed 2/2** (+6.0, +1.0 cm); escape on the ball's side 2/2, ball 44-49° wide, 337-417 ms before impact |
-| Standing duck, ball from the right (Milestone 1 check) | escape away, ball misses | **missed 2/2** (+2.4 cm both); ball 41° wide, 443 ms before impact |
+| Walking, nothing around | no escape | **3/3** runs without a false escape |
+| Pillar 6 cm right of the path | get around it | **cleared 3/3**, closest gap +6.8 to +24.4 cm; escapes in 3/3 runs, first escape on the pillar's side 1/3 |
+| Pillar 6 cm left of the path | get around it | **cleared 3/3**, closest gap +28.5 to +32.1 cm; escapes in 3/3 runs, first escape on the pillar's side 3/3 |
+| Ball thrown at the walking duck from the right | escape away, ball misses | **missed 3/3**, gap +0.1 to +0.5 cm; first escape on the ball's side 3/3; ball 49 to 63° wide, 257 to 337 ms before impact |
+| Ball thrown at the walking duck from the left | escape away, ball misses | **missed 3/3**, gap +4.2 to +6.2 cm; first escape on the ball's side 3/3; ball 25 to 35° wide, 617 to 697 ms before impact |
+| Standing duck, ball from the right (Milestone 1 check) | escape away, ball misses | **missed 3/3**, gap +2.0 to +2.9 cm; first escape on the ball's side 3/3; ball 35 to 50° wide, 363 to 523 ms before impact |
 
-12 runs, no falls. Escape gate: LPLC2 ≥ 3 spikes in 100 ms; ball r/v 160 ms. Near a pillar the duck
-usually escapes 2-3 times (backing off and turning 54-125°), so the escape, not only the steering,
-keeps it clear. The ball margins are small (1-6 cm). `walk_trials.py --repeats N` reruns this table.
+18 runs (3 per scene), falls: 0. Escape gate: LPLC2 ≥ 3 spikes in 100 ms; ball r/v 160 ms.
 
 <details><summary>Every run</summary>
 
 | run | outcome | gap cm | escapes (time s, side) | drift cm | turned |
 |---|---|---|---|---|---|
-| open #1 | no escape | - | - | +1.8 | -6° |
-| pillar R #1 | CLEAR | +22.4 | 3, first 3.72 right | +8.3 | +71° |
-| pillar L #1 | CLEAR | +28.7 | 2, first 3.22 left | +1.2 | -54° |
-| ball R #1 | MISSED | +2.1 | 4.78 right | -1.1 | +23° |
-| ball L #1 | MISSED | +6.0 | 4.64 left | -4.6 | -26° |
-| stand ball #1 | MISSED | +2.4 | 6.38 right | +2.0 | +60° |
-| open #2 | no escape | - | - | +4.1 | -5° |
-| pillar R #2 | CLEAR | +29.5 | 3, first 3.06 right | +19.6 | +125° |
-| pillar L #2 | CLEAR | +28.2 | 2, first 3.50 left | -6.3 | -87° |
-| ball R #2 | MISSED | +3.4 | 4.78 right | -0.7 | +26° |
-| ball L #2 | MISSED | +1.0 | 4.72 left | -4.8 | -35° |
-| stand ball #2 | MISSED | +2.4 | 6.38 right | +2.0 | +60° |
+| open #1 | OK (no escape) | - | - | +7.5 | -12° |
+| pillar R #1 | CLEAR | +6.8 | 5.48 left, 6.60 left | -4.9 | -84° |
+| pillar L #1 | CLEAR | +28.5 | 3.34 left, 5.56 left | -1.1 | -88° |
+| ball R #1 | MISSED | +0.1 | 4.80 right | +7.4 | +33° |
+| ball L #1 | MISSED | +6.2 | 4.44 left | +6.3 | -40° |
+| stand ball #1 | MISSED | +2.9 | 6.30 right | +2.0 | +60° |
+| open #2 | OK (no escape) | - | - | +8.0 | -9° |
+| pillar R #2 | CLEAR | +12.4 | 4.84 right, 5.90 right | +16.1 | +109° |
+| pillar L #2 | CLEAR | +30.1 | 3.24 left, 5.04 left | -2.3 | -80° |
+| ball R #2 | MISSED | +0.1 | 4.78 right | +3.1 | +38° |
+| ball L #2 | MISSED | +4.2 | 4.38 left | +3.6 | -42° |
+| stand ball #2 | MISSED | +2.4 | 6.36 right | +2.2 | +55° |
+| open #3 | OK (no escape) | - | - | +7.4 | -10° |
+| pillar R #3 | CLEAR | +24.4 | 3.58 left, 4.60 left, 6.70 left | -7.3 | -86° |
+| pillar L #3 | CLEAR | +32.1 | 2.94 left, 4.72 left, 6.88 left | -0.8 | -74° |
+| ball R #3 | MISSED | +0.5 | 4.72 right | +1.9 | +41° |
+| ball L #3 | MISSED | +4.5 | 4.36 left, 5.50 left | -15.2 | -136° |
+| stand ball #3 | MISSED | +2.0 | 6.46 right | +2.1 | +56° |
 
 </details>
 <!-- M2_RESULTS_END -->
+
+Near a pillar the duck usually escapes 2-3 times (backing off and turning 75-110°), so the escape,
+not only the steering, keeps it clear. Weak spots: balls from the right miss by only 0.1-0.5 cm, the
+first escape near the right pillar went to the wrong side in 2 of 3 runs, and in the open the duck
+drifts 7-8 cm to the right (the steering bias was set in the corridor). `walk_trials.py --repeats N`
+reruns this table.
 
 ### Stage 10 - Speed
 A run is about 30× slower than real time. Profiling showed most of the brain's time went into
 Brian2's set-up on every 20 ms `run()` call, not into the simulation. The brain worker now starts
 one long run and exchanges data with the loop from inside it, and Brian2 compiles the model with
 Cython. A run went from ~4 to ~1.5-2 minutes, with identical spike results.
+
+### Stage 11 - Corridor centring, and what the fly's motion detectors make of stripes
+Flies and bees stay in the middle of a corridor by balancing the image motion on their two eyes;
+the nearer wall slides past faster. The duck walks down a corridor with 4 cm black/white stripes,
+36 cm wide, starting on the centre line or 6 cm to either side. Without steering it simply keeps
+its line. `corridor_probe.py` then measures, for every readout type, how much the left/right
+difference changes per cm off centre, per deg/s of the duck's own turning (a left/right wiggle in
+place), and how noisy it is.
+
+- **The HS cells (the fly's large-field motion neurons) fire more on the *far*-wall side** (−7 spikes/s
+  per cm), and swing far more with the duck's gait sway and its own turning than with wall distance.
+  A likely reason: a striped wall flickers at the same rate (walking speed ÷ stripe period) at any
+  distance, and the fly's motion detectors respond to that flicker rate rather than to true speed.
+  Untested; walls with random texture would test it.
+- **DNb05** responds lopsidedly between the walls, so the pillar-steering rule failed in the corridor.
+- **LC4** (looming-sensitive visual projection neurons that feed the escape neurons) tracks the wall
+  cleanly: R−L goes from −208 to +251 spikes/s between 5 cm left and 7 cm right. But the duck's own
+  turning drives it too (+13 spikes/s per deg/s), enough to make "turn away" feed on itself and
+  run into a wall. Subtracting that share using the duck's measured turning rate (a stand-in for
+  the fly's halteres and the efference copy flies send to their visual neurons) fixes it.
+
+Two bugs found on the way: the duck first walked in through the corridor entrance, so the wall
+ends sweeping past its eyes swamped LC4 for the first seconds; and the eyes' zero point (their
+"resting" view) was the duck's real start view, obstacles included, instead of an empty scene, so
+the brain was told how the view had changed since the start rather than how near each wall was.
+With both fixed (all results on this page are from after the fix):
+
+| Start | No steering (last 2 s) | LC4 steering (last 2 s) | Closest wall |
+|---|---|---|---|
+| 6 cm left | −5.5 cm | **−0.1 cm** | 4.2 cm |
+| centre | +0.5 cm | **+0.4 cm** | 8.3 cm |
+| 6 cm right | +6.5 cm | **+3.3 cm** | 4.7 cm |
+
+Single runs, 8 s each (offset = the eyes' distance from the centre line, + = right). A stronger
+gain (0.0025) also stayed clear but centred less well (+1.8 / +2.3 / +4.5 cm).
+
+![Left: no steering, the duck keeps its line. Right: LC4 steering brings it back to the middle](media/m3_corridor_no_steer_vs_lc4.gif)
+
+*Both start 6 cm left of centre. Left: no steering. Right: LC4 steering.*
 
 ---
 
@@ -243,11 +299,13 @@ python build_bridge.py && python validate_bridge.py                 # any env wi
 cd ~/flyduck/microduck_rl
 uv run python ~/flyduck/bridge/fly_loop.py --motion-test             # duck stands, escape moves it
 uv run python ~/flyduck/bridge/dodge_trials.py                       # Milestone 1 statistics
-uv run python ~/flyduck/bridge/walk_trials.py --repeats 3            # Milestone 2 statistics
+LC4="--steer LC4 --steer-gain 0.0015 --steer-bias 11.6 --rot-comp 13.4"
+uv run python ~/flyduck/bridge/walk_trials.py --repeats 3 $LC4       # Milestone 2 statistics
+uv run python ~/flyduck/bridge/corridor_probe.py                     # corridor: which neurons see the walls
+uv run python ~/flyduck/bridge/corridor_probe.py --label lc4 $LC4    # corridor centring with LC4
 # one walking run with everything on (writes loop_pillar_demo.mp4):
-uv run python ~/flyduck/bridge/fly_loop.py --scenario pillar --side right --walk 0.3 \
-    --steer DNb05 --steer-gain 0.04 --steer-bias 5 --escape-gate LPLC2:3 \
-    --eye-gain 2 --step-ms 20 --threshold 2 --escape-cmd -0.3 0.2 1.5 --tag demo
+uv run python ~/flyduck/bridge/fly_loop.py --scenario pillar --side right --walk 0.3 $LC4 \
+    --escape-gate LPLC2:3 --eye-gain 2 --step-ms 20 --threshold 2 --escape-cmd -0.3 0.2 1.5 --tag demo
 ```
 
 ## Files
@@ -261,19 +319,27 @@ uv run python ~/flyduck/bridge/fly_loop.py --scenario pillar --side right --walk
 | `fly_loop.py`, `eye_worker.py`, `brain_worker.py`, `ipc.py` | the closed loop (three Python environments talking over pipes) |
 | `loom_sweep.py`, `dodge_trials.py` | Milestone 1 experiments: loom-speed sweep and dodge statistics |
 | `steer_probe.py`, `walk_trials.py`, `escape_report.py` | Milestone 2: steering neuron search, walk/steer/escape statistics, escape diagnostics |
+| `corridor_probe.py`, `corridor_report.py` | corridor: wall/turning sensitivity of every readout, centring runs, tuning by offset |
 | `tools/make_media.py`, `tools/fill_readme.py` | GIFs for this README, results table from `walk_trials` |
 | `docs/development_log.md` | the full lab notebook: every result, bug and decision |
 
 ## Limitations
 
 - Pollen's walking policy stands in for the ventral nerve cord, and the escape and steering
-  commands are fixed, hand-chosen mappings from neuron spikes to (vx, vy, yaw).
-- The heading hold is not from the fly brain; it stands in for the fly's own course control.
+  commands are fixed, hand-chosen mappings from neuron spikes to (vx, vy, yaw). The steering
+  neuron (LC4) was picked by measuring which readout tracks the walls; it is a looming detector,
+  not a known steering neuron.
+- The heading hold and the own-turning correction are not from the fly brain; they stand in for
+  the fly's own course control (halteres, efference copy).
 - Close to a pillar, the escape (not only the steering) does much of the avoiding.
 - The eye-to-brain rate conversion (gain, calibration) is a modelling choice, not measured biology.
 - Dodge margins are small (1-6 cm) and tested at one ball speed (r/v 160 ms). Faster balls
   (r/v 40-80 ms) are detected but the duck cannot get out of the way in time.
-- The corridor scene (striped walls) is built but the duck does not yet keep itself centred.
+- Corridor centring is tested with single runs and one stripe pattern; the duck comes back more
+  slowly from the right than from the left. The fly's own optic-flow route (HS cells) does not
+  work in this setup.
+- Balls from the right miss the walking duck by only 0.1-0.5 cm, and in the open the duck drifts
+  7-8 cm to the right over 7 s (steering bias set in the corridor).
 - About 490 of flyvis's 721 columns per eye map onto FlyWire neurons. Seven flyvis cell types have
   no FlyWire match.
 

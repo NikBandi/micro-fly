@@ -31,6 +31,9 @@ ap.add_argument("--rv", type=float, default=160)
 ap.add_argument("--label", default="m2")
 ap.add_argument("--repeats", type=int, default=1, help="run every scene this many times")
 ap.add_argument("--summary-only", action="store_true")
+ap.add_argument("--skip-done", action="store_true",
+                help="skip runs that already have a result file (to continue an interrupted batch; "
+                     "a run's result file is only written when the run finishes)")
 ap.add_argument("--out", default=HERE)
 args, passthrough = ap.parse_known_args()
 
@@ -54,6 +57,9 @@ for i in range(1, args.repeats + 1):
 if not args.summary_only:
     t_all = time.time()
     for k, (_, name, scen, tag, extra) in enumerate(runs, 1):
+        if args.skip_done and os.path.exists(os.path.join(args.out, f"result_{scen}_{tag}.json")):
+            print(f"##### run {k}/{len(runs)}: {name}   already done, skipped", flush=True)
+            continue
         cmd = [sys.executable, os.path.join(HERE, "fly_loop.py"), "--scenario", scen, "--tag", tag,
                "--out", args.out] + BRAIN + extra + passthrough
         print(f"##### run {k}/{len(runs)}: {name}   [{(time.time() - t_all) / 60:.0f} min so far]",

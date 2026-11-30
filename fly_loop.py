@@ -76,6 +76,20 @@ ap.add_argument("--pillar-ahead", type=float, default=0.6, help="pillar: distanc
 ap.add_argument("--pillar-offset", type=float, default=0.06,
                 help="pillar: sideways offset of its centre from the walking line, towards --side (m)")
 ap.add_argument("--corridor-half", type=float, default=0.18, help="corridor: half width (m)")
+ap.add_argument("--corridor-start", type=float, default=-0.6,
+                help="corridor: where the walls begin, m ahead of the eyes (negative = behind, i.e. the duck "
+                     "starts inside; 0.1 = the old layout where it walks in through the entrance)")
+ap.add_argument("--corridor-offset", type=float, default=0.0,
+                help="corridor: the duck starts this far (m) right of the centre line (- = left)")
+ap.add_argument("--rot-comp", type=float, default=0.0,
+                help="steering: subtract this many spikes/s of R-L per deg/s of the duck's own measured "
+                     "turning (+ = left), i.e. the flow its own rotation causes (haltere/efference-copy "
+                     "stand-in; measured with corridor_probe.py)")
+ap.add_argument("--turn", type=float, default=None,
+                help="constant yaw command (rad/s, + = left) instead of heading hold - for measuring "
+                     "what the duck's own turning does to the brain readout")
+ap.add_argument("--turn-period", type=float, default=None,
+                help="with --turn: yaw = turn x sin(2 pi t / period), i.e. wiggle left/right in place")
 ap.add_argument("--threshold", type=int, default=3,
                 help="escape spikes (one side, per 100 ms) that trigger an escape")
 ap.add_argument("--duration", type=float, default=None,
@@ -144,6 +158,8 @@ if args.walk is None:
 WALKING = args.scenario in ("pillar", "corridor") or args.walk != 0.0
 if args.hold_heading is None:
     args.hold_heading = 2.0 if WALKING else 0.0
+if args.turn is not None:
+    args.hold_heading = 0.0
 SIDE_SIGN = 1.0 if args.side == "right" else -1.0     # azimuth + = right of the duck
 PILLAR_R, PILLAR_H = 0.03, 0.5
 STRIPE = 0.04                                          # corridor wall stripe width (m)
@@ -208,20 +224,20 @@ def add_obstacles(spec, origin, f):
         c = origin + args.pillar_ahead * f + SIDE_SIGN * args.pillar_offset * rt
         spec.worldbody.add_geom(name="obstacle_pillar", type=mujoco.mjtGeom.mjGEOM_CYLINDER,
                                 size=[PILLAR_R, PILLAR_H / 2, 0], pos=[c[0], c[1], PILLAR_H / 2],
-                                rgba=[0.05, 0.05, 0.05, 1], contype=0, conaffinity=0, group=0)
+                                rgba=[0.05, 0.05, 0.05, 1], contype=0, conaffinity=0, group=1)
     elif args.scenario == "corridor":
         n = int(CORRIDOR_LEN / STRIPE)
         for side, sgn in (("right", 1), ("left", -1)):
-            y = sgn * (args.corridor_half + 0.005)
+            y = sgn * (args.corridor_half + 0.005) - args.corridor_offset   # centre line is offset left
             for k in range(n):                             # vertical black/white stripes
-                c = origin + (0.1 + (k + 0.5) * STRIPE) * f + y * rt
+                c = origin + (args.corridor_start + (k + 0.5) * STRIPE) * f + y * rt
                 shade = 0.1 if k % 2 == 0 else 0.85
                 spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX,
                                         size=[STRIPE / 2, 0.005, WALL_H / 2],
                                         pos=[c[0], c[1], WALL_H / 2], quat=quat,
                                         rgba=[shade, shade, shade, 1], contype=0, conaffinity=0,
-                                        group=0)
-            c = origin + (0.1 + CORRIDOR_LEN / 2) * f + y * rt   # invisible proxy for the gap test
+                                        group=1)
+            c = origin + (args.corridor_start + CORRIDOR_LEN / 2) * f + y * rt   # invisible proxy
             spec.worldbody.add_geom(name=f"obstacle_wall_{side}", type=mujoco.mjtGeom.mjGEOM_BOX,
                                     size=[CORRIDOR_LEN / 2, 0.005, WALL_H / 2],
                                     pos=[c[0], c[1], WALL_H / 2], quat=quat, rgba=[0, 0, 0, 0],
@@ -331,7 +347,9 @@ opt_eye.geomgroup[3] = 0
 GREY = np.array([0.299, 0.587, 0.114], np.float32)
 
 
-def eyes_frame():
+def eyes_frame(empty=False):
+    """left|right fly-eye frame; empty=True hides the obstacles (geom group 1) - the eyes' resting view"""
+    opt_eye.geomgroup[1] = 0 if empty else 1
     out = []
     for c in eye_ids:
         eye_r.update_scene(data, camera=c, scene_option=opt_eye)
@@ -468,7 +486,9 @@ if args.scenario == "loom":
           f"{args.duration:.1f} s simulated" + ("; OBSERVE only" if args.observe else ""))
 eye_p = start(eye_cmd)
 brain_p = start([args.brain_python, os.path.join(HERE, "brain_worker.py"), "--brain", args.brain])
-ipc.send(eye_p.stdin, cmd="init", frames=eyes_frame()[None])
+# resting view = the scene WITHOUT obstacles (eye_worker subtracts its steady response from everything);
+# sending the real start view made each run's start position the eyes' zero point
+ipc.send(eye_p.stdin, cmd="init", frames=eyes_frame(empty=True)[None])
 init_reply = ipc.recv(eye_p.stdout)
 root_ids = init_reply["root_ids"]
 drive_names = [str(x) for x in init_reply["drive_names"]]
@@ -627,16 +647,16 @@ _side_dir = np.cross(fwd, up)                # right of the start heading
 def obstacle_gap():
     """closest gap (m) between any obstacle and the duck's body; <= 0 means it walked into it"""
     if args.scenario == "corridor":
-        # walls are planes at +-corridor_half from the start line (from 0.1 m ahead of the eyes):
+        # walls are planes at +-corridor_half from the centre line (from --corridor-start on):
         # measured from the duck's own vertices (mj_geomDistance box-vs-mesh was unreliable)
         best = 9.9
         for g, pts, rad in _duck_pts:
             w = data.geom_xpos[g] + pts @ data.geom_xmat[g].reshape(3, 3).T
             rel = w - eye_world
-            ahead = rel @ fwd >= 0.1
+            ahead = rel @ fwd >= args.corridor_start
             if not ahead.any():
                 continue
-            lat = rel[ahead] @ _side_dir
+            lat = rel[ahead] @ _side_dir + args.corridor_offset      # from the corridor centre line
             best = min(best, args.corridor_half - (np.abs(lat).max() + rad))
         return best
     return min(mujoco.mj_geomDistance(model, data, o, g, 1.0, _fromto)
@@ -654,7 +674,7 @@ def obstacle_view():
         d = c[:2] - h[:2]
         bearing = (head_deg - math.degrees(math.atan2(d[1], d[0])) + 180) % 360 - 180
         return float(np.linalg.norm(d) - PILLAR_R), float(bearing)
-    off = float((h - eye_world) @ np.cross(fwd, up))
+    off = float((h - eye_world) @ np.cross(fwd, up)) + args.corridor_offset
     err = (head_deg - math.degrees(math.atan2(fwd[1], fwd[0])) + 180) % 360 - 180
     return off, -float(err)
 
@@ -662,7 +682,7 @@ def obstacle_view():
 min_gap, gap_now = 9.9, float("nan")
 min_obs_gap = 9.9
 totals = {}                                     # spikes per readout group over the whole run
-WALK_CMD = (0.0, 0.0, 0.0) if args.observe else (args.walk, 0.0, 0.0)
+WALK_CMD = (0.0, 0.0, 0.0) if args.observe else (args.walk, 0.0, args.turn or 0.0)
 steer_groups = args.steer.split(",") if args.steer else []
 for gr in steer_groups:
     if f"{gr}:right" not in groups:
@@ -670,6 +690,9 @@ for gr in steer_groups:
 steer_idx = {s: [groups.index(f"{gr}:{s}") for gr in steer_groups] for s in ("right", "left")}
 steer_hist = deque(maxlen=max(1, args.steer_window // args.step_ms))
 steer_sig, steer_yaw = 0.0, 0.0
+yaw_hist = deque(maxlen=steer_hist.maxlen + 1)       # (t, unwrapped yaw deg) for the turning rate
+yaw_rate, _yaw_prev, _yaw_unw = 0.0, None, 0.0
+corr_start_off = None
 cmd_vx, cmd_vy, cmd_yaw = WALK_CMD
 cmd_vy = 0.0
 status = "starting"
@@ -721,9 +744,16 @@ for c in range(n_chunks):
     for gname, v in zip(groups, counts):
         totals[gname] = totals.get(gname, 0) + int(v)
     passive = args.observe or args.no_escape
+    y_now = yaw_of()                                      # own turning rate over the steering window
+    _yaw_unw += 0.0 if _yaw_prev is None else (y_now - _yaw_prev + 180) % 360 - 180
+    _yaw_prev = y_now
+    yaw_hist.append((t, _yaw_unw))
+    if len(yaw_hist) > 1:
+        yaw_rate = (yaw_hist[-1][1] - yaw_hist[0][1]) / (yaw_hist[-1][0] - yaw_hist[0][0])
     if steer_groups:
         steer_hist.append(int(counts[steer_idx["right"]].sum()) - int(counts[steer_idx["left"]].sum()))
-        steer_sig = sum(steer_hist) / (len(steer_hist) * args.step_ms / 1000) - args.steer_bias
+        steer_sig = (sum(steer_hist) / (len(steer_hist) * args.step_ms / 1000) - args.steer_bias
+                     - args.rot_comp * yaw_rate)           # minus what our own turning causes
         steer_yaw = args.steer_gain * steer_sig           # more on the right -> turn left (+yaw)
     if (trig_r or trig_l) and t >= escape_until:
         escape_until = t + ESCAPE_TIME
@@ -740,7 +770,10 @@ for c in range(n_chunks):
             first_escape = (t, dist, threat, theta, ttc)
     elif t >= escape_until:
         cmd_vx, cmd_vy, cmd_yaw = WALK_CMD
-    if (passive or t >= escape_until) and WALK_CMD[0] and args.hold_heading:
+    if (passive or t >= escape_until) and args.turn is not None:
+        cmd_yaw = (args.turn * math.sin(2 * math.pi * t / args.turn_period) if args.turn_period
+                   else args.turn)
+    elif (passive or t >= escape_until) and WALK_CMD[0] and args.hold_heading:
         err = math.radians((yaw_of() - start_yaw + 180) % 360 - 180)      # + = turned left
         cmd_yaw = float(np.clip(-args.hold_heading * err + steer_yaw, -1.5, 1.5))
     set_cmd(policy, cmd_vx, cmd_yaw, cmd_vy)
@@ -772,7 +805,8 @@ for c in range(n_chunks):
            "gap_cm": round(gap_now * 100, 2) if gap_now == gap_now else float("nan"),
            "x": float(data.qpos[qadr]), "y": float(data.qpos[qadr + 1]), "yaw_deg": yaw_of(),
            "trunk_z": float(data.qpos[qadr + 2]), "obs_a": o1, "obs_b": o2,
-           "steer_sig": round(steer_sig, 1), "steer_yaw": round(steer_yaw, 3)}
+           "steer_sig": round(steer_sig, 1), "steer_yaw": round(steer_yaw, 3),
+           "yaw_rate": round(yaw_rate, 2)}
     row.update({gname: int(v) for gname, v in zip(groups, counts)})
     row.update({dn: round(float(v), 1) for dn, v in zip(drive_names, drive)})
     log.append(row)
@@ -816,7 +850,8 @@ if obstacle_geoms:
           + ("WALKED INTO IT" if min_obs_gap <= 0 else "clear"))
     o1, o2 = obstacle_view()
     if args.scenario == "corridor":
-        print(f"end: {o1 * 100:+.1f} cm off the centre line (+ = right), heading {o2:+.0f} deg")
+        print(f"start: {args.corridor_offset * 100:+.1f} cm off the centre line; "
+              f"end: {o1 * 100:+.1f} cm (+ = right), heading {o2:+.0f} deg")
     print("spikes over the run, right / left:")
     for gr in sorted({g.split(":")[0] for g in groups}):
         print(f"  {gr:<7} {totals.get(gr + ':right', 0):6d} / {totals.get(gr + ':left', 0):<6d}")
@@ -844,6 +879,13 @@ summary["n_escapes"] = len(escapes)
 summary["escapes"] = escapes
 summary["totals"] = totals
 summary["end_x_cm"] = round(float((data.qpos[qadr:qadr + 2] - start_xy) @ fwd0[:2]) * 100, 1)
+if args.scenario == "corridor":
+    offs = [r["obs_a"] for r in log]
+    tail = [r["obs_a"] for r in log if r["t"] > args.duration - 2.0]
+    summary.update(start_off_cm=round(args.corridor_offset * 100, 1), end_off_cm=round(offs[-1] * 100, 1),
+                   last2s_off_cm=round(float(np.mean(tail)) * 100, 1),
+                   corridor_half_cm=round(args.corridor_half * 100, 1), turn=args.turn,
+                   rot_comp=args.rot_comp, steer=args.steer)
 summary["end_side_cm"] = round(float((data.qpos[qadr:qadr + 2] - start_xy) @ right0[:2]) * 100, 1)
 with open(os.path.join(args.out, f"result_{args.scenario}{suffix}.json"), "w") as fh:
     json.dump(summary, fh)
