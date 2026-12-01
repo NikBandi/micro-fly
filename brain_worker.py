@@ -118,6 +118,17 @@ for typ in READOUT:
         group_idx.append(np.array(ids, int))
         groups.append(typ)
         sides.append(side)
+# optional per-neuron recording: init message "record" = regex on cell type (e.g. "^(EPG|PEN_.*)$")
+rec_idx = np.zeros(0, int)
+rec_info = {}
+if "record" in m and str(m["record"]):
+    sel = ann.cell_type.fillna("").str.match(str(m["record"]))
+    rows = ann[sel & ann.root_id.isin(flyid2i)]
+    rec_idx = np.array([flyid2i[r] for r in rows.root_id], int)
+    rec_info = dict(rec_ids=rows.root_id.values.astype(np.int64), rec_types=rows.cell_type.values.astype(str),
+                    rec_sides=rows.side.fillna("?").values.astype(str))
+    print(f"brain_worker: recording {len(rec_idx)} neurons one by one ({rows.cell_type.nunique()} types)",
+          file=sys.stderr)
 state = {"rates": None, "k": 0, "last": np.zeros(len(comp), np.int64), "done": False}
 
 
@@ -132,7 +143,8 @@ def exchange(t):
         count = np.asarray(mon.count[:])
         new = count - state["last"]
         state["last"] = count.copy()
-        ipc.send(msg_out, counts=np.array([int(new[g].sum()) for g in group_idx]))
+        extra = {"rec": new[rec_idx].astype(np.int16)} if len(rec_idx) else {}
+        ipc.send(msg_out, counts=np.array([int(new[g].sum()) for g in group_idx]), **extra)
         state["rates"] = None
     if state["rates"] is None:
         try:
@@ -152,7 +164,7 @@ def exchange(t):
 
 
 net = Network(neu, syn, mon, src, drive, exchange)
-ipc.send(msg_out, groups=np.array(groups), sides=np.array(sides))
+ipc.send(msg_out, groups=np.array(groups), sides=np.array(sides), **rec_info)
 print(f"brain_worker: ready in {time.time() - t0:.0f} s, {len(puppets):,} eye-driven "
       f"neurons", file=sys.stderr)
 net.run(24 * 3600 * second, namespace={})     # ends when fly_loop closes the pipe (net.stop)

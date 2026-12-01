@@ -46,7 +46,18 @@ sys.path.insert(0, HERE)
 import ipc
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--scenario", choices=["loom", "pass", "none", "pillar", "corridor"], default="loom")
+ap.add_argument("--scenario", choices=["loom", "pass", "none", "pillar", "corridor", "arena"], default="loom",
+                help="arena: a tall dark stripe circles the duck at --landmark-r (fly-VR style compass test)")
+ap.add_argument("--landmark-speed", type=float, default=45.0,
+                help="arena: stripe's angular speed around the duck, deg/s (+ = counterclockwise = to the left)")
+ap.add_argument("--landmark-start", type=float, default=0.0,
+                help="arena: stripe's start azimuth, deg from the duck's start heading (+ = left)")
+ap.add_argument("--landmark-r", type=float, default=1.0, help="arena: stripe distance (m)")
+ap.add_argument("--landmark-width", type=float, default=15.0, help="arena: stripe width (deg)")
+ap.add_argument("--record", default=None,
+                help="record these brain cell types neuron by neuron (regex on the FlyWire cell type, e.g. "
+                     "'^(EPG|PEN_.*|Delta7)$'); saved to rec_<scenario>_<tag>.npz. arena default: central "
+                     "complex + its visual input")
 ap.add_argument("--walk", type=float, default=None,
                 help="forward walking command (m/s) when not escaping; default 0.3 for pillar/corridor, else 0")
 ap.add_argument("--hold-heading", type=float, default=None,
@@ -156,7 +167,11 @@ THROUGH = 0.3                                                # fly-through: goes
 loom_t_hide = (LOOM_T0 + (loom_d0 + THROUGH) / loom_v) if args.fly_through else loom_t_end + LOOM_HOLD
 if args.duration is None:
     args.duration = (max(2.5, loom_t_hide + 0.5) if args.scenario == "loom" else
-                     6.0 if args.scenario in ("pillar", "corridor") else 2.5)
+                     6.0 if args.scenario in ("pillar", "corridor") else
+                     1.0 + 720.0 / max(abs(args.landmark_speed), 1e-6) if args.scenario == "arena" else 2.5)
+if args.scenario == "arena" and args.record is None:
+    args.record = (r"^(EPG|EPGt|PEN_.*|PEG|Delta7|ER[0-9].*|ExR.*|TuBu.*|MeTu.*|FC2.*|PFL[123]|PFN.*|"
+                   r"hDelta.*|DNa0[123])$")
 if args.walk is None:
     args.walk = 0.3 if args.scenario in ("pillar", "corridor") else 0.0
 WALKING = args.scenario in ("pillar", "corridor") or args.walk != 0.0
@@ -202,6 +217,11 @@ def build(eye_cams=None, origin=None, fwd_=None):
     ball = spec.worldbody.add_body(name="ball", mocap=True, pos=[0, 0, -5])
     ball.add_geom(type=mujoco.mjtGeom.mjGEOM_SPHERE, size=[BALL_R, 0, 0],
                   rgba=[0.02, 0.02, 0.02, 1], contype=0, conaffinity=0, group=0)
+    if args.scenario == "arena":                          # tall dark stripe on a mocap body
+        lm = spec.worldbody.add_body(name="landmark", mocap=True, pos=[0, 0, -5])
+        lm.add_geom(type=mujoco.mjtGeom.mjGEOM_CYLINDER,
+                    size=[args.landmark_r * math.tan(math.radians(args.landmark_width / 2)), 1.0, 0],
+                    rgba=[0.05, 0.05, 0.05, 1], contype=0, conaffinity=0, group=1)
     if origin is not None:
         add_obstacles(spec, origin, fwd_)
     if eye_cams:
@@ -320,6 +340,16 @@ policy = make_policy(model, data, bam_ctrl)
 qadr = start_pose(model, data, bam_ctrl, policy)
 eye_ids = [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, n) for n in ("eye_left", "eye_right")]
 ball_mocap = 0
+lm_mocap = (int(model.body_mocapid[mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "landmark")])
+            if args.scenario == "arena" else None)
+_fy = math.atan2(fwd[1], fwd[0])
+
+
+def landmark_at(t):
+    """world position of the arena stripe: circles the eyes' start position, azimuth + = left"""
+    az = math.radians(args.landmark_start + args.landmark_speed * t) + _fy
+    return np.array([eye_world[0] + args.landmark_r * math.cos(az),
+                     eye_world[1] + args.landmark_r * math.sin(az), 1.0])
 
 
 def control_step():
@@ -498,8 +528,9 @@ ipc.send(eye_p.stdin, cmd="init", frames=eyes_frame(empty=True)[None])
 init_reply = ipc.recv(eye_p.stdout)
 root_ids = init_reply["root_ids"]
 drive_names = [str(x) for x in init_reply["drive_names"]]
-ipc.send(brain_p.stdin, cmd="init", root_ids=root_ids)
+ipc.send(brain_p.stdin, cmd="init", root_ids=root_ids, record=args.record or "")
 b = ipc.recv(brain_p.stdout)
+rec_counts, rec_t, rec_lm = [], [], []                     # per-neuron recording (--record)
 groups = [f"{gr}:{sd}" for gr, sd in zip(b["groups"], b["sides"])]
 esc_idx = {s: [groups.index(f"{gr}:{s}") for gr in ESCAPE_GROUPS] for s in ("right", "left")}
 gate_group, gate_n = (args.escape_gate.split(":")[0], int(args.escape_gate.split(":")[1])) \
@@ -547,7 +578,7 @@ def loom_origin(t):
 
 
 def ball_at(t):
-    if args.scenario in ("none", "pillar", "corridor"):
+    if args.scenario in ("none", "pillar", "corridor", "arena"):
         return HIDDEN
     if args.scenario == "loom":
         if t > loom_t_hide:
@@ -706,6 +737,8 @@ for c in range(n_chunks):
     frames = []
     for k in range(CHUNK):
         data.mocap_pos[ball_mocap] = ball_at(t)
+        if lm_mocap is not None:
+            data.mocap_pos[lm_mocap] = landmark_at(t)
         control_step()
         t += DT
         mujoco.mj_forward(model, data)
@@ -729,7 +762,14 @@ for c in range(n_chunks):
     rates = eye_reply["rates"]
     drive = eye_reply["drive"].mean(0)                    # mean summed rate over the 100 ms
     ipc.send(brain_p.stdin, cmd="step", rates=rates, dt=DT)
-    counts = ipc.recv(brain_p.stdout)["counts"]
+    brain_reply = ipc.recv(brain_p.stdout)
+    counts = brain_reply["counts"]
+    if "rec" in brain_reply:
+        rec_counts.append(brain_reply["rec"])
+        rec_t.append(t)
+        if lm_mocap is not None:                       # stripe azimuth relative to the head's heading
+            v = data.mocap_pos[lm_mocap][:2] - data.cam_xpos[eye_ids[0]][:2] / 2 - data.cam_xpos[eye_ids[1]][:2] / 2
+            rec_lm.append(((math.degrees(math.atan2(v[1], v[0])) - yaw_of()) + 180) % 360 - 180)
     hist_r.append(int(counts[esc_idx["right"]].sum()))
     hist_l.append(int(counts[esc_idx["left"]].sum()))
     e_r, e_l = sum(hist_r), sum(hist_l)            # escape spikes in the last 100 ms
@@ -822,6 +862,13 @@ ff.wait()
 for p in (eye_p, brain_p):
     p.stdin.close()
     p.wait()
+
+if rec_counts:
+    rec_path = os.path.join(args.out, f"rec_{args.scenario}{suffix}.npz")
+    np.savez_compressed(rec_path, counts=np.stack(rec_counts), t=np.array(rec_t), step_s=DT * CHUNK,
+                        landmark_deg=np.array(rec_lm), root_id=b["rec_ids"], cell_type=b["rec_types"],
+                        side=b["rec_sides"], record=args.record)
+    print(f"recorded {len(b['rec_ids'])} neurons x {len(rec_counts)} steps -> {rec_path}")
 
 import csv
 csv_path = os.path.join(args.out, f"loop_{args.scenario}{suffix}.csv")

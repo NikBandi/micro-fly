@@ -30,3 +30,4 @@ walk_trials_*.json
 *_result.txt
 # corridor outputs
 corridor_*.csv
+rec_*.npz
