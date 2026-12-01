@@ -561,3 +561,65 @@ First milestone: looming escape. Obstacles wanted: pillars, ramps, maze, gaps/ju
   less central inhibition on the left). Open drift = brain reacting to the floor + small wiring tilt; nothing broken.
   README updated (Stage 9 weak-spot text, limitation line, files table) -> micro-fly_lean.zip with fly_loop
   (--mirror-eyes), steer_levels.py, lean_check.py, docs/development_log.md. Next: Milestone 3.
+
+## MILESTONE 3: goal-directed walking via the central complex (started 2026-11-30)
+- Plan (user OK "lets go"): 1 connectome check, 2 compass test (arena, stripe circling the standing duck), 3 goal
+  steering (drive FC2 = imposed goal; PFL3/DNa02 L-R -> yaw; menotaxis), 4 combine with avoidance + escape.
+  Could replace the non-fly heading hold with the fly's own compass. Risks: ring attractor may not hold a bump with
+  Shiu's uniform weights; landmark route is long; goal is our input (no learning).
+- STEP 1 connectome (Shiu weights, build workspace): EPG 47(+4 EPGt), PEN_a 20, PEN_b 22, PEG 20, Delta7 42, FC2A/B/C
+  17/28/40, PFL3 24 (PFL1 14, PFL2 12), ER ring neurons 278 (13 types), MeTu 904, TuBu 150, DNa02 2.
+  Visual route: eye types give 27% of MeTu excitation (biggest MeTu input Dm2 +45.8k is NOT in flyvis -> silent);
+  MeTu -> TuBu (MeTu2a/3c/1/4a) -> ER (TuBu08 -> ER4d +947, TuBu09/10 -> ER2 +2270; ER strongly self-inhibiting) ->
+  EPG (ER inputs all inhibitory, -47k vs +17.6k exc; PEN_a +5.4k, PEN_b +4.3k). Compass loop present: EPG -> PEN_b
+  +3.9k, PEN_a +2.9k, Delta7 +3.7k, PEG +3.4k; PEN -> EPG; Delta7 inhibits PFL3/PEN/PFN. Steering: PFL3 inputs
+  hDeltaA/I/M, PFNp, FC2A/B/C (~2.5k), Delta7 -1.8k, EPG +671; PFL3 -> DNa02 direct and CONTRALATERAL only (L->R 258,
+  R->L 238) = ~3% of DNa02 excitation; PFL3 main outputs LAL121 +3.4k, LAL141, AOTU019, VES054. No per-neuron
+  glomerulus labels in the annotations -> measure each EPG's preferred direction functionally.
+- STEP 2 build (m3_compass.zip): fly_loop --scenario arena (dark cylinder r = landmark_r*tan(w/2), 2 m tall, group 1
+  so it's not in the eyes' resting view, mocap circling the eyes' start position at --landmark-speed deg/s, default
+  45, start --landmark-start; duration default 1 + 720/speed = 2 revolutions; ball hidden), --record REGEX (arena
+  default: EPG|EPGt|PEN_*|PEG|Delta7|ER*|ExR*|TuBu*|MeTu*|FC2*|PFL1-3|PFN*|hDelta*|DNa01-03) -> brain_worker records
+  those neurons one by one (init 'record', step reply 'rec' int16) -> rec_<scenario>_<tag>.npz (counts, t, step_s,
+  landmark_deg relative to head heading + = left, root_id, cell_type, side). compass_check.py: per type active /
+  tuned (vector strength > 99th pct of 0.5 s block shuffles; plain circular shift was wrong - stripe periodic) /
+  sectors covered; EPG decode (train rev 1, test rev 2, 200 ms bins); compass_<tag>.png. Synthetic test: 47/47 tuned
+  8/8 sectors, decode error 4 deg; untuned 0/40. Stub plumbing test OK.
+- COMPASS TEST 1 (user 2026-11-30, arena, stripe 45 deg/s x2, observe, gain 2, step 20; 2286 neurons recorded,
+  76 types): the WHOLE central complex is SILENT - 0 active (>= 20 spikes in 16 s) EPG, PEN, PEG, Delta7, ER (all
+  types), ExR, TuBu, FC2, PFL1-3, PFN, hDelta. MeTu: only 3 of 904 active (MeTu3b, all 3 tuned, VS 1.00). Active:
+  DNa01 2/2 (1 tuned, VS 0.25), DNa02 2/2 (1 tuned, 0.22), DNa03 2/2 (2 tuned, 0.41) - driven by other routes and
+  weakly tuned to the stripe's direction.
+  Interpretation: (1) the Shiu LIF model has no spontaneous/tonic activity - central neurons sit at rest unless
+  driven, whereas fly EPGs carry a bump even in darkness; (2) the landmark dies at the first step (MeTu: biggest
+  input Dm2 not in flyvis; eye-type input too weak/sparse for a 15 deg stripe); (3) the compass's self-motion input
+  (PEN angular velocity) has no source either. => the CX compass can't run as-is.
+  Options: a) cheap diagnostic: same run with --eye-gain 6 (does MeTu/TuBu/ER wake up?); b) pivot M3 to STRIPE
+  FIXATION (flies turn toward a dark vertical stripe via optic lobe -> DN routes; DNa01/02/03 already tuned here) =
+  walking toward a landmark without the CX; c) keep CX with stand-ins (tonic background drive, ring-attractor kick
+  test) - more non-fly additions.
+- COMPASS TEST gain 6 (user): MeTu3c 32/152 and MeTu3b 21/85 active, all sharply tuned (VS 0.99, 4/8 sectors) - but
+  TuBu, ER, EPG and the rest still 0 active. DNa01/02/03 active, tuning weaker. Block is MeTu -> TuBu: TuBu09/10 (the
+  ER2 feeders, +2270) get only ~80 synapses per cell from ~15 MeTu3b/3c cells (~5 each); a narrow stripe activates a
+  few MeTu at a time -> far below the LIF threshold (~5,000 synapse x Hz net). Real TuBu pool graded input; this
+  model needs dense convergent spiking. => FINDING: the compass gets neither landmark nor self-motion input and has
+  no tonic activity -> stays silent. Pivot M3 to stripe fixation (optic lobe -> DNa01/02/03 route).
+- fixation_probe.py: from an existing rec_arena npz, DNa01/02/03 (and any recorded type) R-L rate vs stripe azimuth
+  in 30 deg bins -> does the stripe pull (turn toward) or push?
+- FIXATION PROBE (user, existing arena recordings, CCW stripe only): no consistent toward/away signal - fixation
+  index DNa01 +0.06 / -0.02, DNa02 +0.03 / -0.15, DNa03 +0.18 / +0.07 (gain 2 / gain 6). DNa01/02 R>L at both -45 and
+  +105 deg -> likely responding to the stripe's MOTION direction (always CCW), not its position. fixation_probe.py v2
+  (fixation_probe2.zip): two recordings with opposite stripe directions -> POSITION part (average) and MOTION part
+  (half difference); synthetic test OK. Next: arena run with --landmark-speed -45 (gain 2), tag compass_cw.
+- FIXATION RESULT (user, CCW compass1 + CW compass_cw, gain 2): POSITION part fixation index DNa01 +0.05, DNa02 -0.12
+  (none), DNa03 +0.87 (consistent: +0.83 CCW, +0.72 CW) but small (+-2..8 spikes/s summed): more activity on the
+  side AWAY from the stripe -> 'turn away' if DNa03 turns ipsilaterally = like pillar avoidance, not fixation.
+  MOTION part DNa02 +0.51, DNa01 +0.37 (react to stripe direction). (v2 index is over bin means, so compass1
+  values differ from v1.) => no fly-like fixation either. M3 written up as README Stage 12 (silent compass, table,
+  mechanism, fixation check), top summary bullet, run commands, files table, limitation -> micro-fly_m3.zip.
+  Next options: harder pillar courses, shuffled-wiring control, bridge rebuild; or CX with stand-ins (tonic drive).
+- 2026-11-30: user pushed 97d8a76 "Milestone 3 attempt..." but micro-fly_m3.zip was NOT downloaded -> commit has only
+  fly_loop/brain_worker (arena + record), compass_check, fixation_probe, .gitignore (rec_*.npz). README Stage 12 + dev
+  log still to push -> micro-fly_m3_docs.zip (README + docs/development_log.md), README also states FlyWire FAFB =
+  one adult female brain, no VNC (user asked whether it used the male CNS: no; male CNS released Oct 2025, 166,691
+  neurons brain + VNC + optic lobes; dimorphism mostly in higher centres; possible later "second fly" wiring check).

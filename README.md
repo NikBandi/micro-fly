@@ -20,6 +20,10 @@ simulation. Bottom: what the two fly eyes see.*
 - **Corridor centring.** The same LC4 steering keeps the walking duck near the middle of a striped
   corridor: started 6 cm off centre, it comes back to within 0-3 cm. The fly's own optic-flow cells
   (HS) turned out to point the wrong way here - a finding in itself (Stage 11).
+- **Milestone 3 attempt - the fly's compass stays silent.** The central complex (the fly's
+  navigation centre: compass, goal and steering neurons) never fires in this model: a landmark
+  stops one synapse after the eye, and the circuit has no background activity of its own. Stripe
+  fixation is absent too; the stripe is treated more like an obstacle (Stage 12).
 
 ## How it works
 
@@ -40,6 +44,8 @@ simulation. Bottom: what the two fly eyes see.*
    it fires at the rate its flyvis twin dictates.
 3. **Brain** ([Shiu et al. leaky integrate-and-fire model](https://github.com/philshiu/Drosophila_brain_model),
    FlyWire v783, Brian2, compiled with Cython). Runs in 20 ms steps alongside the simulation.
+   FlyWire (FAFB) is the brain of one adult female fly, without the ventral nerve cord; the
+   descending neurons read out here are the brain's outputs to that nerve cord.
 4. **Readout.** Spikes of a few brain neuron types, left vs right, become walking commands
    (details in the stages below). Pollen's walking policy turns those commands into leg movements.
 
@@ -255,6 +261,38 @@ gain (0.0025) also stayed clear but centred less well (+1.8 / +2.3 / +4.5 cm).
 
 *Both start 6 cm left of centre. Left: no steering. Right: LC4 steering.*
 
+### Stage 12 - Milestone 3 attempt: the compass that never switched on
+Flies keep a course with a compass in the central complex: a bump of activity on a ring of EPG
+neurons that follows landmarks and the fly's own turns, a stored goal (FC2 neurons), and PFL3
+neurons that compare the two and drive the steering neuron DNa02. The plan was to let that circuit
+steer the duck toward a goal (and maybe replace the heading hold).
+
+The connectome has all of it: 47 EPG, 42 PEN, 42 Delta7, 85 FC2, 24 PFL3 neurons, the landmark route
+eye -> MeTu -> TuBu -> ring neurons (ER) -> EPG, and PFL3 -> DNa02 (crossing the midline only, ~3% of
+DNa02's input). To test it, the duck stands in an arena while a dark 15° stripe circles it twice
+(`fly_loop.py --scenario arena`), and 2,286 neurons of this circuit are recorded one by one
+(`--record`, analysed by `compass_check.py`).
+
+| Stage of the route | Normal eye gain (2) | Eye gain 6 |
+|---|---|---|
+| MeTu (904 cells) | 3 fire, all tuned to the stripe | 53 fire, all sharply tuned |
+| TuBu, ER ring neurons, EPG, PEN, Delta7 | silent | silent |
+| FC2, PFL3, PFN, hΔ | silent | silent |
+| DNa01/02/03 | fire, weakly tuned | fire, weakly tuned |
+
+Why it stays off: a TuBu neuron gets only ~5 synapses from each of ~15 MeTu cells, and a narrow
+stripe excites a few MeTu at a time - far below what a spiking neuron of this model needs (Dm2,
+MeTu's largest input, is not in the eye model either). The compass also gets no self-motion input,
+and unlike a real fly's compass, which keeps its bump even in darkness, the model's neurons have no
+background activity. So the fly's navigation circuit does not come alive from wiring and eyes alone.
+
+Stripe fixation (flies turn toward a dark vertical stripe) was checked as a simpler goal behaviour,
+with the stripe circling both ways so that position and motion effects separate
+(`fixation_probe.py`). Only DNa03 depends on where the stripe is - consistently in both directions,
+but weakly (2-8 spikes/s) and with more activity on the side away from the stripe, i.e. "turn
+away" if DNa03 turns toward its own side, like the pillar avoidance - not fly-like fixation.
+DNa01/02 mostly react to which way the stripe moves.
+
 ---
 
 ## Setup (WSL2 Ubuntu or Linux; tested on an RTX A2000 laptop)
@@ -300,6 +338,12 @@ LC4="--steer LC4 --steer-gain 0.0015 --steer-bias 11.6 --rot-comp 13.4"
 uv run python ~/flyduck/bridge/walk_trials.py --repeats 3 $LC4       # Milestone 2 statistics
 uv run python ~/flyduck/bridge/corridor_probe.py                     # corridor: which neurons see the walls
 uv run python ~/flyduck/bridge/corridor_probe.py --label lc4 $LC4    # corridor centring with LC4
+# Milestone 3 attempt: stripe circling the standing duck, central complex recorded neuron by neuron
+uv run python ~/flyduck/bridge/fly_loop.py --scenario arena --observe --eye-gain 2 --step-ms 20 --tag ccw
+uv run python ~/flyduck/bridge/fly_loop.py --scenario arena --observe --eye-gain 2 --step-ms 20 \
+    --landmark-speed -45 --tag cw
+uv run python ~/flyduck/bridge/compass_check.py ~/flyduck/bridge/rec_arena_ccw.npz
+uv run python ~/flyduck/bridge/fixation_probe.py ~/flyduck/bridge/rec_arena_ccw.npz ~/flyduck/bridge/rec_arena_cw.npz
 # one walking run with everything on (writes loop_pillar_demo.mp4):
 uv run python ~/flyduck/bridge/fly_loop.py --scenario pillar --side right --walk 0.3 $LC4 \
     --escape-gate LPLC2:3 --eye-gain 2 --step-ms 20 --threshold 2 --escape-cmd -0.3 0.2 1.5 --tag demo
@@ -318,6 +362,7 @@ uv run python ~/flyduck/bridge/fly_loop.py --scenario pillar --side right --walk
 | `steer_probe.py`, `walk_trials.py`, `escape_report.py` | Milestone 2: steering neuron search, walk/steer/escape statistics, escape diagnostics |
 | `corridor_probe.py`, `corridor_report.py` | corridor: wall/turning sensitivity of every readout, centring runs, tuning by offset |
 | `steer_levels.py`, `lean_check.py` | resting left/right level of a readout per scene; where a left/right lean comes from (wiring, bridge, eyes) |
+| `compass_check.py`, `fixation_probe.py` | Milestone 3: compass tuning per cell type from an arena recording; stripe fixation (position vs motion) |
 | `tools/make_media.py`, `tools/fill_readme.py` | GIFs for this README, results table from `walk_trials` |
 | `docs/development_log.md` | the full lab notebook: every result, bug and decision |
 
@@ -338,6 +383,8 @@ uv run python ~/flyduck/bridge/fly_loop.py --scenario pillar --side right --walk
   work in this setup.
 - Balls from the right miss the walking duck by only 0.1-0.5 cm, and in the open the duck drifts
   7-8 cm to the right over 7 s (LC4 reacting to the floor pattern, see Stage 9).
+- The central complex (compass, goals) is silent in this model, so there is no goal-directed
+  navigation (Stage 12); the brain model has no background activity and no self-motion input.
 - About 490 of flyvis's 721 columns per eye map onto FlyWire neurons. Seven flyvis cell types have
   no FlyWire match.
 
