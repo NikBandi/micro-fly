@@ -1,4 +1,4 @@
-# micro-fly: a real fly brain drives a walking robot duck
+# Micro-Fly: a real fly brain drives a walking robot duck
 
 A simulated two-legged robot (Pollen Robotics' **Microduck**, in MuJoCo) sees the world through
 **simulated fly eyes**, and the **wiring diagram of a real fruit fly brain** (FlyWire, ~139,000
